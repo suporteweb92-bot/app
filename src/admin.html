@@ -8,6 +8,14 @@
 <section class="panel" id="login"><h2>Acesso administrativo</h2><p class="muted">Entre com a conta autorizada para gerir os produtos da loja.</p><label>E-mail</label><input id="email" type="email" autocomplete="username"><label>Palavra-passe</label><input id="password" type="password" autocomplete="current-password"><button id="enter">Entrar</button><p id="loginMsg" class="muted"></p></section>
 <div id="app" class="hidden">
 <section class="panel"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><h2>Gestão de produtos</h2><button id="logout">Terminar sessão</button></div><p class="muted">Adicione ou atualize os produtos apresentados na loja.</p>
+<div style="background:#fff4f8;border:1px solid #f2c6d8;padding:16px;margin:16px 0">
+<strong style="color:#c43e78">Importação automática de produto</strong>
+<p class="muted">Cole o link de um produto do Kussumba Marketplace ou Kikolo Online. Vamos procurar nome, marca, preço, descrição e imagem para preencher o formulário abaixo.</p>
+<label>Link da página do produto</label>
+<input id="importUrl" type="url" placeholder="https://...">
+<button type="button" id="importBtn" style="background:#d94b83">Buscar informações do produto</button>
+<p id="importMsg" class="muted"></p>
+</div>
 <form id="productForm"><input type="hidden" id="productId">
 <label>Nome do produto</label><input id="name" required>
 <div class="grid"><div><label>Marca</label><input id="brand"></div><div><label>Categoria</label><select id="category"></select></div></div>
@@ -38,6 +46,27 @@ async function deleteProduct(id){if(!confirm('Tem a certeza de que pretende elim
 $('enter').addEventListener('click',async()=>{msg('loginMsg','A verificar acesso...');const {data,error}=await db.auth.signInWithPassword({email:$('email').value,password:$('password').value});if(error){msg('loginMsg','Não foi possível iniciar sessão. Verifique os dados.');return}if(data.user?.app_metadata?.role!=='admin'){await db.auth.signOut();msg('loginMsg','Esta conta não tem permissão de administrador.');return}$('login').classList.add('hidden');$('app').classList.remove('hidden');await loadCategories();await loadProducts()});
 $('logout').addEventListener('click',async()=>{await db.auth.signOut();$('app').classList.add('hidden');$('login').classList.remove('hidden');$('password').value=''});
 $('clear').addEventListener('click',clearForm);
+$('importBtn').addEventListener('click',async()=>{
+ const url=$('importUrl').value.trim();
+ if(!url){msg('importMsg','Cole primeiro o link do produto.');return;}
+ const {data:{session}}=await db.auth.getSession();
+ if(!session){msg('importMsg','A sessão expirou. Entre novamente.');return;}
+ const btn=$('importBtn');btn.disabled=true;btn.textContent='A procurar informações...';msg('importMsg','A analisar a página da loja parceira...');
+ try{
+  const response=await fetch('https://qqlctydmjtdbkrtifcgl.supabase.co/functions/v1/import-affiliate-product',{method:'POST',headers:{'Content-Type':'application/json','apikey':'sb_publishable_8bFWCfw2ukw6YN2bLWgoHA_5noXbgMs','Authorization':'Bearer '+session.access_token},body:JSON.stringify({url})});
+  const result=await response.json();if(!response.ok)throw new Error(result.error||'Não foi possível importar este produto.');
+  const p=result.product||{};
+  $('name').value=p.name||'';$('brand').value=p.brand||'';
+  $('reference_price').value=p.reference_price||'';
+  $('currency').value=(p.currency==='BRL'||p.currency==='USD')?p.currency:'AOA';
+  $('seller_name').value=result.source||'';
+  $('image_url').value=p.image_urls?.[0]||'';
+  $('affiliate_url').value=p.affiliate_url||url;
+  $('description').value=p.description||'';
+  msg('importMsg','Informações encontradas em '+(result.source||'loja parceira')+'. Revise os campos e clique em “Guardar produto”.');
+ }catch(err){msg('importMsg',err.message||'Erro ao analisar o link.');}
+ finally{btn.disabled=false;btn.textContent='Buscar informações do produto';}
+});
 $('productForm').addEventListener('submit',async e=>{e.preventDefault();msg('saveMsg','A guardar...');const image=$('image_url').value.trim();const payload={name:$('name').value.trim(),brand:$('brand').value.trim()||null,category_id:$('category').value||null,reference_price:$('reference_price').value?Number($('reference_price').value):null,promotional_price:$('promotional_price').value?Number($('promotional_price').value):null,currency:$('currency').value,seller_name:$('seller_name').value.trim()||null,affiliate_url:$('affiliate_url').value.trim(),description:$('description').value.trim()||null,image_urls:image?[image]:[],featured:$('featured').checked,active:$('active').checked,updated_at:new Date().toISOString()};const id=$('productId').value;const result=id?await db.from('products').update(payload).eq('id',id):await db.from('products').insert(payload);if(result.error){msg('saveMsg','Erro ao guardar: '+result.error.message);return}msg('saveMsg','Produto guardado com sucesso.');clearForm();await loadProducts()});
 (async()=>{const {data:{session}}=await db.auth.getSession();if(session?.user?.app_metadata?.role==='admin'){$('login').classList.add('hidden');$('app').classList.remove('hidden');await loadCategories();await loadProducts()}})();
 </script></body></html>
