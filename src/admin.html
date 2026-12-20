@@ -67,6 +67,21 @@ $('importBtn').addEventListener('click',async()=>{
  }catch(err){msg('importMsg',err.message||'Erro ao analisar o link.');}
  finally{btn.disabled=false;btn.textContent='Buscar informações do produto';}
 });
-$('productForm').addEventListener('submit',async e=>{e.preventDefault();msg('saveMsg','A guardar...');const image=$('image_url').value.trim();const productName=$('name').value.trim();const baseSlug=productName.toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');const payload={name:productName,slug:id?undefined:(baseSlug+'-'+Math.random().toString(36).slice(2,7)),brand:$('brand').value.trim()||null,category_id:$('category').value||null,reference_price:$('reference_price').value?Number($('reference_price').value):null,promotional_price:$('promotional_price').value?Number($('promotional_price').value):null,currency:$('currency').value,seller_name:$('seller_name').value.trim()||null,affiliate_url:$('affiliate_url').value.trim(),description:$('description').value.trim()||null,image_urls:image?[image]:[],featured:$('featured').checked,active:$('active').checked,updated_at:new Date().toISOString()};const id=$('productId').value;const result=id?await db.from('products').update(payload).eq('id',id):await db.from('products').insert(payload);if(result.error){msg('saveMsg','Erro ao guardar: '+result.error.message);return}msg('saveMsg','Produto guardado com sucesso.');clearForm();await loadProducts()});
+$('productForm').addEventListener('submit',async e=>{
+ e.preventDefault();
+ const form=$('productForm'),saveBtn=form.querySelector('button[type="submit"]'),id=$('productId').value;
+ const productName=$('name').value.trim(),image=$('image_url').value.trim();
+ if(!productName||!$('affiliate_url').value.trim()){msg('saveMsg','Preencha o nome e o link de afiliado.');return;}
+ const baseSlug=productName.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
+ const payload={name:productName,...(!id?{slug:baseSlug+'-'+Math.random().toString(36).slice(2,7)}:{}),brand:$('brand').value.trim()||null,category_id:$('category').value||null,reference_price:$('reference_price').value?Number($('reference_price').value):null,promotional_price:$('promotional_price').value?Number($('promotional_price').value):null,currency:$('currency').value,seller_name:$('seller_name').value.trim()||null,affiliate_url:$('affiliate_url').value.trim(),description:$('description').value.trim()||null,image_urls:image?[image]:[],featured:$('featured').checked,active:$('active').checked,updated_at:new Date().toISOString()};
+ saveBtn.disabled=true;saveBtn.textContent='A guardar...';msg('saveMsg','A guardar o produto na loja...');
+ try{
+  const operation=id?db.from('products').update(payload).eq('id',id):db.from('products').insert(payload);
+  const result=await Promise.race([operation,{then:(_,reject)=>setTimeout(()=>reject(new Error('A gravação está a demorar demasiado. Verifique a ligação e consulte a lista de produtos antes de tentar novamente.')),20000)}]);
+  if(result.error)throw result.error;
+  msg('saveMsg','Produto guardado com sucesso.');clearForm();await loadProducts();
+ }catch(err){msg('saveMsg','Não foi possível confirmar a gravação: '+(err?.message||'erro desconhecido')+'. Verifique a lista antes de repetir para evitar duplicados.');}
+ finally{saveBtn.disabled=false;saveBtn.textContent='Guardar produto';}
+});
 (async()=>{const {data:{session}}=await db.auth.getSession();if(session?.user?.app_metadata?.role==='admin'){$('login').classList.add('hidden');$('app').classList.remove('hidden');await loadCategories();await loadProducts()}})();
 </script></body></html>
